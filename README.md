@@ -129,6 +129,12 @@ kill
 5. Start the bot: `npm run start` or `yarn start`
    5.1 (Recommended step) Start the bot with PM2 instead: `pm2 start pm2.json` (PM2 is the only supported process manager for Auto Update restart, others have not been tested, but if it fails it will just send a console log message every 5 minutes notifying the bot has been updated but needs a manual restart)
 
+### Required Discord permission
+
+The bot needs the **Manage Webhooks** permission in every Discord server (guild) whose log channels it should use. The invite link above already requests it, but it can be removed from the bot's role afterwards.
+
+Without this permission Discord rejects the webhook lookup with `DiscordRESTError [50013]: Missing Permissions` on startup. The bot then skips only that server: its log channels stay inactive until the permission is granted, while servers on other guilds and the RCON connection keep working. Grant it by re-inviting the bot with the link above or by enabling **Manage Webhooks** for the bot's role in Server Settings → Roles.
+
 ## Migration
 
 To migrate from the [Mordhau Ban Logger](https://github.com/academy-gaming/mordhaubanlogger) copy-paste the save folder to `dist/migration` (maybe change the files' name to the new desired server name, note: all underscores ("\_") becomes spaces (" ")) and run `npm run migrate` or `yarn migrate`
