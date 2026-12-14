@@ -29,8 +29,12 @@ import BaseEvent from './BaseEvent';
 import BaseRCONCommand from './BaseRCONCommands';
 import Database from './Database';
 import DiscordEmbed from './DiscordEmbed';
+import { collectGuildWebhooks } from '../utils/guildWebhooks';
 import Rcon from './Rcon';
 import Whitelist from './Whitelist';
+
+const describeError = (error: unknown): string =>
+    error instanceof Error ? error.message : String(error);
 
 interface Iids {
     playFabID: string;
@@ -1440,15 +1444,49 @@ export default class Watchdog {
     }
 
     private async onInstanceUpdate() {
-        await this.loadDiscordCommands();
+        try {
+            await this.loadDiscordCommands();
+        } catch (error) {
+            logger.error(
+                "Bot",
+                `Failed to load Discord commands, continuing initialization: ${describeError(
+                    error
+                )}`
+            );
+        }
+
+        let webhooks: Eris.Webhook[] = [];
+        let inaccessibleGuilds = new Set<string>();
+
+        try {
+            const collection = await collectGuildWebhooks(
+                this.client.guilds.map((guild) => guild),
+                (guild) => guild.getWebhooks()
+            );
+
+            webhooks = collection.webhooks;
+            inaccessibleGuilds = new Set(
+                collection.failures.map(({ guild }) => guild.id)
+            );
+
+            for (const { guild, error } of collection.failures) {
+                logger.warn(
+                    "Bot",
+                    `Missing "Manage Webhooks" permission in guild "${guild.name}" (ID: ${guild.id}): ${describeError(
+                        error
+                    )}. Log channels in this guild stay inactive until the permission is granted; other guilds and servers continue normally.`
+                );
+            }
+        } catch (error) {
+            logger.error(
+                "Bot",
+                `Failed to fetch guild webhooks, log channels may stay inactive until the next instance update: ${describeError(
+                    error
+                )}`
+            );
+        }
 
         for (let i = 0; i < config.get("servers").length; i++) {
-            const webhooks = flatMap(
-                await Promise.all(
-                    this.client.guilds.map((guild) => guild.getWebhooks())
-                ),
-                (webhooks) => webhooks
-            );
             const server = config.get("servers")[i];
 
             for (const channel in server.rcon.logChannels) {
@@ -1473,62 +1511,28 @@ export default class Watchdog {
                     continue;
                 }
 
-                const webhook = webhooks.find(
-                    (webhook) =>
-                        webhook.channel_id === channelID &&
-                        webhook.user.id === this.client.user.id
-                );
-
-                if (webhook && webhook.token) {
-                    logger.info(
-                        "Bot",
-                        `${channel[0].toUpperCase() + channel.substr(1)
-                        } log channel found (Channel: ${fetchedChannel.name
-                        }, ID: ${fetchedChannel.id})`
-                    );
-
-                    this.servers
-                        .get(server.name)
-                        .rcon.webhooks.set(
-                            channel as
-                            | "chat"
-                            | "punishments"
-                            | "activity"
-                            | "wanted"
-                            | "permanent"
-                            | "automod"
-                            | "killstreak"
-                            | "adminCalls"
-                            | "warns",
-                            {
-                                id: webhook.id,
-                                token: webhook.token,
-                            }
-                        );
-
-                    continue;
-                } else {
+                if (inaccessibleGuilds.has(fetchedChannel.guild.id)) {
                     logger.debug(
                         "Bot",
                         `${channel[0].toUpperCase() + channel.substr(1)
-                        } log channel webhook not found (Channel: ${fetchedChannel.name
-                        }, ID: ${fetchedChannel.id})`
+                        } log channel webhook setup skipped because guild "${fetchedChannel.guild.name}" (ID: ${fetchedChannel.guild.id}) did not return its webhooks`
                     );
 
-                    const newWebhook = await fetchedChannel.createWebhook(
-                        {
-                            name: `${channel[0].toUpperCase() + channel.substr(1)
-                                } logger`,
-                            avatar: this.client.user.avatarURL,
-                        },
-                        "Automatic webhook creation"
+                    continue;
+                }
+
+                try {
+                    const webhook = webhooks.find(
+                        (webhook) =>
+                            webhook.channel_id === channelID &&
+                            webhook.user.id === this.client.user.id
                     );
 
-                    if (newWebhook?.id) {
+                    if (webhook && webhook.token) {
                         logger.info(
                             "Bot",
                             `${channel[0].toUpperCase() + channel.substr(1)
-                            } log channel webhook was created (Channel: ${fetchedChannel.name
+                            } log channel found (Channel: ${fetchedChannel.name
                             }, ID: ${fetchedChannel.id})`
                         );
 
@@ -1546,24 +1550,93 @@ export default class Watchdog {
                                 | "adminCalls"
                                 | "warns",
                                 {
-                                    id: newWebhook.id,
-                                    token: newWebhook.token,
+                                    id: webhook.id,
+                                    token: webhook.token,
                                 }
                             );
+
+                        continue;
                     } else {
-                        logger.error(
+                        logger.debug(
                             "Bot",
                             `${channel[0].toUpperCase() + channel.substr(1)
-                            } log channel webhook creation failed, check error:\n${webhook}`
+                            } log channel webhook not found (Channel: ${fetchedChannel.name
+                            }, ID: ${fetchedChannel.id})`
                         );
+
+                        const newWebhook = await fetchedChannel.createWebhook(
+                            {
+                                name: `${channel[0].toUpperCase() + channel.substr(1)
+                                    } logger`,
+                                avatar: this.client.user.avatarURL,
+                            },
+                            "Automatic webhook creation"
+                        );
+
+                        if (newWebhook?.id) {
+                            logger.info(
+                                "Bot",
+                                `${channel[0].toUpperCase() + channel.substr(1)
+                                } log channel webhook was created (Channel: ${fetchedChannel.name
+                                }, ID: ${fetchedChannel.id})`
+                            );
+
+                            this.servers
+                                .get(server.name)
+                                .rcon.webhooks.set(
+                                    channel as
+                                    | "chat"
+                                    | "punishments"
+                                    | "activity"
+                                    | "wanted"
+                                    | "permanent"
+                                    | "automod"
+                                    | "killstreak"
+                                    | "adminCalls"
+                                    | "warns",
+                                    {
+                                        id: newWebhook.id,
+                                        token: newWebhook.token,
+                                    }
+                                );
+                        } else {
+                            logger.error(
+                                "Bot",
+                                `${channel[0].toUpperCase() + channel.substr(1)
+                                } log channel webhook creation failed, check error:\n${webhook}`
+                            );
+                        }
                     }
+                } catch (error) {
+                    logger.error(
+                        "Bot",
+                        `${channel[0].toUpperCase() + channel.substr(1)
+                        } log channel webhook setup failed (Channel: ${fetchedChannel.name
+                        }, ID: ${fetchedChannel.id}): ${describeError(error)}`
+                    );
                 }
             }
         }
 
-        await this.setStatusesChannelPermissions();
+        try {
+            await this.setStatusesChannelPermissions();
+        } catch (error) {
+            logger.error(
+                "Bot",
+                `Failed to update statuses channel permissions: ${describeError(
+                    error
+                )}`
+            );
+        }
 
-        await this.refreshStatuses();
+        try {
+            await this.refreshStatuses();
+        } catch (error) {
+            logger.error(
+                "Bot",
+                `Failed to refresh server statuses: ${describeError(error)}`
+            );
+        }
     }
 
     private loadDiscordCommands() {
