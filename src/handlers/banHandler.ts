@@ -33,7 +33,7 @@ export default class BanHandler extends BasePunishment {
         }
 
         if (!reason?.includes("Vote kick")) {
-            this.savePayload({
+            await this.savePayload({
                 player,
                 server,
                 date,

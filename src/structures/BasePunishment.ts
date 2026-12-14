@@ -50,11 +50,20 @@ export default abstract class BasePunishment {
     ) {
         const fetchedPlayer =
             (player?.name ? player : null) ||
-            this.bot.cachedPlayers.get(player.id) ||
-            (await LookupPlayer(player.id));
+            (player?.id && this.bot.cachedPlayers.get(player.id)) ||
+            (player?.id ? await LookupPlayer(player.id) : undefined);
+
+        if (!fetchedPlayer?.id || !fetchedPlayer.ids) {
+            logger.error(
+                "Bot",
+                `Could not resolve player ${player?.id || "unknown"} for ${this.type} save (Server: ${server})`
+            );
+
+            return;
+        }
 
         if (global) {
-            this.savePayload({
+            await this.savePayload({
                 player: fetchedPlayer,
                 server,
                 date,
@@ -136,6 +145,24 @@ export default abstract class BasePunishment {
         global?: boolean;
     }) {
         const actingAdmin = resolveAdminRef(payload.admin);
+
+        if (!payload.player?.id || !payload.player.ids) {
+            logger.error(
+                "Bot",
+                `Could not resolve player for ${this.type} save (Server: ${payload.server})`
+            );
+
+            return;
+        }
+
+        if (!actingAdmin?.id || !actingAdmin.ids) {
+            logger.error(
+                "Bot",
+                `Could not resolve admin for ${this.type} save (Server: ${payload.server})`
+            );
+
+            return;
+        }
         const type = `${payload.global && this.type !== "KICK" ? "GLOBAL " : ""
             }${this.type}` as Types;
         const duration = new BigNumber(payload.duration);
@@ -235,7 +262,7 @@ export default abstract class BasePunishment {
         )
             return;
 
-        this.bot.database.updatePlayerHistory({
+        await this.bot.database.updatePlayerHistory({
             ids: [
                 {
                     platform: "PlayFab",

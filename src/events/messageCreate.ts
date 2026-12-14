@@ -8,10 +8,23 @@ import AdminActivityConfig from "../structures/AdminActivityConfig";
 import BaseEvent from "../structures/BaseEvent";
 import Config from "../structures/Config";
 import Watchdog from "../structures/Watchdog";
+import logger from "../utils/logger";
 const GetServerList = promisify(PlayFabClient.GetCurrentGames);
 
 export default class messageCreate extends BaseEvent {
     async execute(bot: Watchdog, message: Message) {
+        try {
+            await this.handle(bot, message);
+        } catch (error) {
+            logger.error(
+                "Discord",
+                `Error occurred while handling admin action message (Error: ${error?.message || error
+                })`
+            );
+        }
+    }
+
+    private async handle(bot: Watchdog, message: Message) {
         if (message.author.id === bot.client.user.id || !message.author.bot)
             return;
 
@@ -27,16 +40,19 @@ export default class messageCreate extends BaseEvent {
                 if (!embed) return;
                 if (
                     embed.title === "Admin Action" &&
-                    embed.description.includes("**Command:**")
+                    embed.description?.includes("**Command:**")
                 ) {
                     const lines = embed.description.split("\n");
                     const command = lines
                         .find((l) => l.includes("**Command:**"))
                         .split("**Command:** ")[1]
                         .toLowerCase();
-                    let server = lines
-                        .find((l) => l.includes("**Server:**"))
-                        .split("**Server:** ")[1];
+                    const serverLine = lines.find((l) =>
+                        l.includes("**Server:**")
+                    );
+                    if (!serverLine) return;
+
+                    let server = serverLine.split("**Server:** ")[1];
 
                     // const fetchedServer = new Fuse(
                     //     (await GetServerList({})).data.Games,
@@ -66,6 +82,8 @@ export default class messageCreate extends BaseEvent {
                     const adminParse = lines.find((l) =>
                         l.includes("**Admin:**")
                     );
+                    if (!adminParse) return;
+
                     const adminID = adminParse
                         .split(" ")
                         .pop()

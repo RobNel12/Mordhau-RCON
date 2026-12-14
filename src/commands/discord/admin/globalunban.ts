@@ -95,7 +95,7 @@ export default class GlobalUnban extends SlashCommand {
         }
 
         try {
-            ComponentConfirmation(
+            await ComponentConfirmation(
                 ctx,
                 {
                     embeds: [

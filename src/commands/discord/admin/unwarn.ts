@@ -140,7 +140,7 @@ export default class Unwarn extends SlashCommand {
                     true
                 )}) has not been warned`;
 
-            ComponentConfirmation(
+            await ComponentConfirmation(
                 ctx,
                 {
                     embeds: [

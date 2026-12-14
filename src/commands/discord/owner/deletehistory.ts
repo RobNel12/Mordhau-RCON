@@ -275,7 +275,7 @@ export default class DeleteHistory extends SlashCommand {
                           true
                       )})`;
 
-            ComponentConfirmation(
+            await ComponentConfirmation(
                 ctx,
                 {
                     embeds: [

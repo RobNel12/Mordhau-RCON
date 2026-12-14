@@ -157,7 +157,7 @@ export default class TeleportEdit extends SlashCommand {
             if (options.coordinates.z < Number.MIN_SAFE_INTEGER)
                 return "Z coordinate is too low";
 
-            ComponentConfirmation(
+            await ComponentConfirmation(
                 ctx,
                 {
                     embeds: [

@@ -101,7 +101,7 @@ export default class TeleportRemove extends SlashCommand {
             const location: Location = TeleportConfig.get(locationPath);
             if (!location) return "Location doesn't exist";
 
-            ComponentConfirmation(
+            await ComponentConfirmation(
                 ctx,
                 {
                     embeds: [

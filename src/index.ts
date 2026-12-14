@@ -6,6 +6,21 @@ if (!process.env.NODE_ENV) process.env.NODE_ENV = "development";
 
 logger.configureLogger();
 
+const logFatal = (kind: string, error: unknown) => {
+    const detail =
+        error instanceof Error ? error.stack || error.message : String(error);
+
+    logger.error("Process", `${kind}: ${detail}`);
+    process.exit(1);
+};
+
+process.on("unhandledRejection", (reason) =>
+    logFatal("Unhandled promise rejection", reason)
+);
+process.on("uncaughtException", (error) =>
+    logFatal("Uncaught exception", error)
+);
+
 const token = config.get("bot.token", "");
 
 if (!token) {

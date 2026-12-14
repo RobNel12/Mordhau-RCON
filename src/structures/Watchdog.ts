@@ -204,10 +204,12 @@ export default class Watchdog {
                 .find((s) => s.name === server.name);
             const channelID = configServer.rcon.status.channel;
             if (!channelID) {
-                return logger.debug(
+                logger.debug(
                     "Server Status",
                     `Skipping ${server.name} status message`
                 );
+
+                continue;
             }
 
             logger.debug(
@@ -1309,7 +1311,14 @@ export default class Watchdog {
             autoUpdateInterval: config.get("autoUpdate.checkInterval"),
         });
 
-        this.launch();
+        this.launch().catch((error) => {
+            logger.error(
+                "Bot",
+                `Startup failed (Error: ${error?.message || error})`
+            );
+
+            process.exit(1);
+        });
     }
 
     public recordAdminAction(
@@ -1425,9 +1434,17 @@ export default class Watchdog {
             )
             .on("debug", (message) => logger.debug("Bot", message));
 
-        this.client.once("ready", () => this.onInstanceUpdate());
-        this.client.on("guildCreate", () => this.onInstanceUpdate());
-        this.client.on("guildDelete", () => this.onInstanceUpdate());
+        const onInstanceUpdate = () =>
+            this.onInstanceUpdate().catch((error) =>
+                logger.error(
+                    "Bot",
+                    `Error occurred while updating instance (Error: ${error?.message || error})`
+                )
+            );
+
+        this.client.once("ready", onInstanceUpdate);
+        this.client.on("guildCreate", onInstanceUpdate);
+        this.client.on("guildDelete", onInstanceUpdate);
 
         await this.loadEvents();
 

@@ -64,6 +64,16 @@ export default class Warn extends BaseRCONCommand {
         );
 
         const infractionThresholds = config.get("warns.infractionThresholds");
+
+        if (!Object.keys(infractionThresholds).length) {
+            logger.error(
+                "Warn",
+                "No warn infraction thresholds configured, skipping punishment"
+            );
+
+            return;
+        }
+
         const highestInfractionThreshold = parseInt(
             Object.keys(infractionThresholds).reduce((a, b) =>
                 parseInt(a) > parseInt(b) ? a : b

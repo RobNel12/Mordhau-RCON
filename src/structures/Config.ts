@@ -187,7 +187,7 @@ type Join<T extends string[], D extends string> = T extends []
         : never
     : string;
 
-export default new Conf<Config>({
+const createConfig = () => new Conf<Config>({
     configName: "config",
     cwd: "./",
     accessPropertiesByDotNotation: true,
@@ -1768,3 +1768,18 @@ export default new Conf<Config>({
         },
     },
 });
+
+let config: Conf<Config>;
+
+try {
+    config = createConfig();
+} catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+
+    console.error(
+        `Invalid config.json: ${message}. Compare config.json with example.config.json and fix the invalid values.`
+    );
+    process.exit(1);
+}
+
+export default config;
