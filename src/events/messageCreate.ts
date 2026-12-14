@@ -2,11 +2,11 @@ import { Message } from "eris";
 import Fuse from "fuse.js";
 import { PlayFabClient } from "playfab-sdk";
 import { promisify } from "util";
+import { recordConsoleAdminCommandUsage } from "../services/AdminCommandStats";
 import { LookupPlayer } from "../services/PlayFab";
 import AdminActivityConfig from "../structures/AdminActivityConfig";
 import BaseEvent from "../structures/BaseEvent";
 import Config from "../structures/Config";
-import StatsConfig from "../structures/StatsConfig";
 import Watchdog from "../structures/Watchdog";
 const GetServerList = promisify(PlayFabClient.GetCurrentGames);
 
@@ -29,7 +29,6 @@ export default class messageCreate extends BaseEvent {
                     embed.title === "Admin Action" &&
                     embed.description.includes("**Command:**")
                 ) {
-                    const currentDate = new Date().toISOString().slice(0, 10);
                     const lines = embed.description.split("\n");
                     const command = lines
                         .find((l) => l.includes("**Command:**"))
@@ -71,22 +70,24 @@ export default class messageCreate extends BaseEvent {
                         .split(" ")
                         .pop()
                         .replace(/[()]/g, "");
+                    const adminName = adminParse
+                        .split("**Admin:** ")[1]
+                        ?.replace(/\s*\([^)]*\)\s*$/, "")
+                        .trim();
                     const admin =
                         bot.cachedPlayers.get(adminID) ||
                         (await LookupPlayer(adminID));
 
-                    StatsConfig.set(`admins.${adminID}.name`, admin.name);
-                    StatsConfig.set(
-                        `admins.${adminID}.servers.${server}.adminActions.${currentDate}.${command}`,
-                        StatsConfig.get(
-                            `admins.${adminID}.servers.${server}.adminActions.${currentDate}.${command}`,
-                            0
-                        ) + 1
+                    recordConsoleAdminCommandUsage(
+                        adminID,
+                        admin?.name || adminName,
+                        server,
+                        command
                     );
 
                     AdminActivityConfig.set(
-                        `admins.${admin.id}.name`,
-                        admin.name
+                        `admins.${admin?.id || adminID}.name`,
+                        admin?.name || adminName || adminID
                     );
 
                     // if (["add admin", "remove admin"].includes(command.toLocaleLowerCase())) {

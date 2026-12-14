@@ -6,6 +6,7 @@ import {
     SlashCreator,
 } from "slash-create";
 import { ComponentConfirmation } from "../../../services/Discord";
+import { resolveLinkedPlayer } from "../../../services/AdminIdentity";
 import { LookupPlayer } from "../../../services/PlayFab";
 import config, { Role } from "../../../structures/Config";
 import SlashCommand from "../../../structures/SlashCommand";
@@ -89,6 +90,7 @@ export default class GlobalBan extends SlashCommand {
         );
         const player =
             this.bot.cachedPlayers.get(ingamePlayer?.id || options.player) ||
+            resolveLinkedPlayer(ingamePlayer?.id || options.player) ||
             (await LookupPlayer(ingamePlayer?.id || options.player));
 
         if (!player?.id) {
@@ -118,6 +120,15 @@ export default class GlobalBan extends SlashCommand {
 
                     const allServersFailed =
                         this.bot.servers.size === failedServers.length;
+
+                    for (const serverResult of result) {
+                        if (!serverResult.data.failed)
+                            this.bot.recordMemberAdminAction(
+                                ctx.member,
+                                serverResult.name,
+                                "addadmin"
+                            );
+                    }
 
                     logger.info(
                         "Command",

@@ -4,6 +4,13 @@ import BigNumberSchema from "mongoose-bignumber";
 
 export type platforms = "PlayFab" | "Steam";
 
+export interface IAdminIdentity {
+    discordID?: string;
+    playFabID?: string;
+    steamID?: string;
+    name?: string;
+}
+
 export interface ILog extends Document {
     ids: { platform: platforms; id: string }[];
     id: string;
@@ -12,9 +19,32 @@ export interface ILog extends Document {
     type: string;
     date: number;
     admin: string;
+    adminIdentity?: IAdminIdentity;
     reason?: string;
     duration?: BigNumber;
 }
+
+const adminIdentitySchema = new Schema(
+    {
+        discordID: {
+            type: String,
+            required: false,
+        },
+        playFabID: {
+            type: String,
+            required: false,
+        },
+        steamID: {
+            type: String,
+            required: false,
+        },
+        name: {
+            type: String,
+            required: false,
+        },
+    },
+    { _id: false }
+);
 
 const subSchema = new Schema({
     platform: {
@@ -53,6 +83,7 @@ export const logSchema = new Schema({
         type: String,
         required: true,
     },
+    adminIdentity: adminIdentitySchema,
     reason: {
         type: String,
     },

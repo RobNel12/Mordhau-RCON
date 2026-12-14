@@ -46,6 +46,12 @@ export default class Unwarn extends BaseRCONCommand {
                 true
             )}) has not been warned`;
 
+        this.bot.recordAdminAction(
+            ctx.player,
+            ctx.rcon.options.name,
+            "unwarn"
+        );
+
         await this.bot.database.Warns.updateOne(
             { id: player.id },
             {

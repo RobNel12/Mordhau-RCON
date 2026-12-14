@@ -5,6 +5,11 @@ import fetch from 'node-fetch';
 import pluralize from 'pluralize';
 import { CommandContext, CommandOptionType, Message, SlashCreator } from 'slash-create';
 
+import {
+    ResolvedAdminIdentity,
+    resolveAdminInput,
+    resolveAdminSearch,
+} from '../../../services/AdminIdentity';
 import { LookupPlayer } from '../../../services/PlayFab';
 import config, { Role } from '../../../structures/Config';
 import SlashCommand from '../../../structures/SlashCommand';
@@ -99,30 +104,71 @@ export default class History extends SlashCommand {
             player: ctx.options.player as string,
         };
 
-        const ingamePlayer = await this.bot.rcon.getIngamePlayer(
-            ctx.options.player as string
-        );
-        const player =
-            this.bot.cachedPlayers.get(ingamePlayer?.id || options.player) ||
-            (await LookupPlayer(ingamePlayer?.id || options.player));
+        let player: {
+            ids: { playFabID: string; steamID?: string };
+            id: string;
+            name?: string;
+        };
+        let adminIdentity: ResolvedAdminIdentity;
 
-        if (!player?.id) {
-            return await ctx.send("Invalid player provided");
+        if (options.type === "admin") {
+            adminIdentity = await resolveAdminInput(options.player);
+
+            if (!adminIdentity.ids.length) {
+                const ingamePlayer = await this.bot.rcon.getIngamePlayer(
+                    options.player
+                );
+                if (ingamePlayer?.id)
+                    adminIdentity = resolveAdminSearch([ingamePlayer.id]);
+            }
+
+            if (!adminIdentity.ids.length) {
+                return await ctx.send("Invalid admin provided");
+            }
+        } else {
+            const ingamePlayer = await this.bot.rcon.getIngamePlayer(
+                ctx.options.player as string
+            );
+            player =
+                this.bot.cachedPlayers.get(
+                    ingamePlayer?.id || options.player
+                ) || (await LookupPlayer(ingamePlayer?.id || options.player));
+
+            if (!player?.id) {
+                return await ctx.send("Invalid player provided");
+            }
         }
 
         try {
-            const playerHistory = await this.bot.database.getPlayerHistory(
-                [player.ids.playFabID, player.ids.steamID],
+            const platformIDs =
                 options.type === "admin"
+                    ? [adminIdentity.playFabID, adminIdentity.steamID].filter(
+                          Boolean
+                      )
+                    : [player.ids.playFabID, player.ids.steamID];
+            const playerHistory = await this.bot.database.getPlayerHistory(
+                platformIDs,
+                options.type === "admin",
+                {},
+                options.type === "admin" ? adminIdentity.ids : undefined
             );
-            let playername = player && player.name;
+            let playername =
+                options.type === "admin"
+                    ? adminIdentity.name ||
+                      adminIdentity.playFabID ||
+                      adminIdentity.discordID
+                    : player && player.name;
             let playeravatar: string;
+            const steamID =
+                options.type === "admin"
+                    ? adminIdentity.steamID
+                    : playerHistory.ids.steamID;
 
-            if (playerHistory.ids.steamID) {
+            if (steamID) {
                 await fetch(
                     `http://api.steampowered.com/ISteamUser/GetPlayerSummaries/v0002/?key=${config.get(
                         "steam.key"
-                    )}&steamids=${playerHistory.ids.steamID}`
+                    )}&steamids=${steamID}`
                 )
                     .then(async (res) => {
                         const json = await res.json();
@@ -139,8 +185,12 @@ export default class History extends SlashCommand {
                     });
             }
 
+            const displayID =
+                options.type === "admin"
+                    ? adminIdentity.playFabID || adminIdentity.discordID
+                    : player.id;
             const payload = {
-                id: player.id,
+                id: displayID,
                 playername,
                 playeravatar,
                 duration: new BigNumber(0),
@@ -250,10 +300,10 @@ export default class History extends SlashCommand {
                     pastOffenses
                 )
                 await ctx.send({
-                    content: `${payload.playername} (${playerHistory.ids.playFabID}) history file`,
+                    content: `${payload.playername} (${displayID}) history file`,
                     file: {
                         file: attachment,
-                        name: `${playerHistory.ids.playFabID}-history.txt`
+                        name: `${displayID}-history.txt`
                     }
                 }) as Message
                 pastOffenses = "See attached text file";
@@ -278,9 +328,11 @@ export default class History extends SlashCommand {
             //     playerHistory.ids.playFabID
             // );
 
-            const inServer = await this.bot.rcon.getIngamePlayer(
-                playerHistory.ids.playFabID
-            );
+            const inServer = playerHistory.ids.playFabID
+                ? await this.bot.rcon.getIngamePlayer(
+                      playerHistory.ids.playFabID
+                  )
+                : undefined;
 
             await ctx.send({
                 content: "",
@@ -295,14 +347,27 @@ export default class History extends SlashCommand {
                                     options.type.substr(1),
                                 value: [
                                     `**Name**: \`${payload.playername}\``,
-                                    `**PlayFabID**: \`${playerHistory.ids.playFabID}\``,
-                                    `**SteamID**: [${playerHistory.ids.steamID}](<http://steamcommunity.com/profiles/${playerHistory.ids.steamID}>)`,
-                                    options.type === "player"
-                                        ? `**Previous Names**: \`${playerHistory.previousNames.length
-                                            ? playerHistory.previousNames
-                                            : "None"
-                                        }\``
-                                        : undefined,
+                                    `**PlayFabID**: \`${
+                                        playerHistory.ids.playFabID ||
+                                        adminIdentity?.playFabID ||
+                                        "Not linked"
+                                    }\``,
+                                    `**SteamID**: ${
+                                        playerHistory.ids.steamID ||
+                                        adminIdentity?.steamID
+                                            ? `[${playerHistory.ids.steamID ||
+                                                  adminIdentity?.steamID
+                                              }](<http://steamcommunity.com/profiles/${playerHistory.ids.steamID ||
+                                                  adminIdentity?.steamID
+                                              }>)`
+                                            : "Not linked"
+                                    }`,
+                                    options.type === "admin"
+                                        ? `**DiscordID**: \`${adminIdentity?.discordID || "Not linked"}\``
+                                        : `**Previous Names**: \`${playerHistory.previousNames.length
+                                              ? playerHistory.previousNames
+                                              : "None"
+                                          }\``,
                                     // `**Is Banned**: \`${
                                     //     bannedPlayer.length
                                     //         ? `Yes\`\n${bannedPlayer

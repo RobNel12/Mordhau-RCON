@@ -165,6 +165,12 @@ export default class Unwarn extends SlashCommand {
                         }
                     );
 
+                    this.bot.recordMemberAdminAction(
+                        ctx.member,
+                        server.rcon.options.name,
+                        "unwarn"
+                    );
+
                     sendWebhookMessage(
                         server.rcon.webhooks.get("warns"),
                         `${ctx.member.displayName}#${

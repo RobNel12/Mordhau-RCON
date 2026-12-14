@@ -8,6 +8,7 @@ import Fuse from 'fuse.js';
 import pluralize from 'pluralize';
 
 import { Rcon as RconClient } from '../rcon';
+import { resolveAdminRef } from '../services/AdminIdentity';
 import { mentionRole, sendWebhookMessage } from '../services/Discord';
 import { LookupPlayer } from '../services/PlayFab';
 import config, { Role } from '../structures/Config';
@@ -136,6 +137,7 @@ export default class Rcon {
             ids: { playFabID: string; steamID?: string };
             id: string;
             name?: string;
+            discordID?: string;
         },
         player: {
             ids: { playFabID: string; steamID: string };
@@ -146,6 +148,8 @@ export default class Rcon {
         reason: string,
         shouldSave: boolean = true
     ) {
+        admin = resolveAdminRef(admin);
+
         if (!this.connected || !this.authenticated) {
             return `Not ${!this.connected ? "connected" : "authenticated"
                 } to server`;
@@ -184,6 +188,8 @@ export default class Rcon {
             "adminchat"
         );
 
+        this.bot.recordAdminAction(admin, server, "ban");
+
         if (!shouldSave) return;
 
         this.bot.logHandler.banHandler.execute(
@@ -202,6 +208,7 @@ export default class Rcon {
             ids: { playFabID: string; steamID?: string };
             id: string;
             name?: string;
+            discordID?: string;
         },
         player: {
             ids: { playFabID: string; steamID: string };
@@ -210,6 +217,8 @@ export default class Rcon {
         },
         shouldSave: boolean = true
     ) {
+        admin = resolveAdminRef(admin);
+
         if (!this.connected || !this.authenticated) {
             return `Not ${!this.connected ? "connected" : "authenticated"
                 } to server`;
@@ -231,6 +240,8 @@ export default class Rcon {
             "adminchat"
         );
 
+        this.bot.recordAdminAction(admin, server, "unban");
+
         if (!shouldSave) return;
 
         this.bot.logHandler.unbanHandler.execute(
@@ -247,6 +258,7 @@ export default class Rcon {
             ids: { playFabID: string; steamID?: string };
             id: string;
             name?: string;
+            discordID?: string;
         },
         player: {
             ids: { playFabID: string; steamID: string };
@@ -256,6 +268,8 @@ export default class Rcon {
         reason: string,
         shouldSave: boolean = true
     ) {
+        admin = resolveAdminRef(admin);
+
         if (!this.connected || !this.authenticated) {
             return `Not ${!this.connected ? "connected" : "authenticated"
                 } to server`;
@@ -277,6 +291,8 @@ export default class Rcon {
             "adminchat"
         );
 
+        this.bot.recordAdminAction(admin, server, "kick");
+
         if (!shouldSave) return;
 
         this.bot.logHandler.kickHandler.execute(
@@ -295,6 +311,7 @@ export default class Rcon {
             ids: { playFabID: string; steamID?: string };
             id: string;
             name?: string;
+            discordID?: string;
         },
         player: {
             ids: { playFabID: string; steamID: string };
@@ -304,6 +321,8 @@ export default class Rcon {
         duration: BigNumber,
         shouldSave: boolean = true
     ) {
+        admin = resolveAdminRef(admin);
+
         if (!this.connected || !this.authenticated) {
             return `Not ${!this.connected ? "connected" : "authenticated"
                 } to server`;
@@ -339,6 +358,8 @@ export default class Rcon {
             "adminchat"
         );
 
+        this.bot.recordAdminAction(admin, server, "mute");
+
         if (!shouldSave) return;
 
         this.bot.logHandler.muteHandler.execute(
@@ -356,6 +377,7 @@ export default class Rcon {
             ids: { playFabID: string; steamID?: string };
             id: string;
             name?: string;
+            discordID?: string;
         },
         player: {
             ids: { playFabID: string; steamID: string };
@@ -364,6 +386,8 @@ export default class Rcon {
         },
         shouldSave: boolean = true
     ) {
+        admin = resolveAdminRef(admin);
+
         if (!this.connected || !this.authenticated) {
             return `Not ${!this.connected ? "connected" : "authenticated"
                 } to server`;
@@ -390,6 +414,8 @@ export default class Rcon {
             `${player.name} has been unmuted by ${admin.name} (${admin.id}).`,
             "adminchat"
         );
+
+        this.bot.recordAdminAction(admin, server, "unmute");
 
         if (!shouldSave) return;
 
@@ -947,7 +973,16 @@ export default class Rcon {
             const adminActivityPath = `admins.${player.id}`;
             const adminActivity = AdminActivityConfig.get(adminActivityPath);
 
-            StatsConfig.set(`admins.${player.id}.name`, player.name);
+            const actingAdmin = resolveAdminRef(player);
+            const statsAdminKey =
+                actingAdmin.discordID ||
+                actingAdmin.ids?.playFabID ||
+                player.id;
+
+            StatsConfig.set(
+                `admins.${statsAdminKey}.name`,
+                actingAdmin.name || player.name
+            );
 
             if (adminActivity) {
                 const activityTodayPath = `admins.${player.id}.servers.${this.options.name}.activity.${currentDate}`;
@@ -1161,7 +1196,16 @@ export default class Rcon {
             const adminActivityPath = `admins.${player.id}`;
             const adminActivity = AdminActivityConfig.get(adminActivityPath);
 
-            StatsConfig.set(`admins.${player.id}.name`, player.name);
+            const actingAdmin = resolveAdminRef(player);
+            const statsAdminKey =
+                actingAdmin.discordID ||
+                actingAdmin.ids?.playFabID ||
+                player.id;
+
+            StatsConfig.set(
+                `admins.${statsAdminKey}.name`,
+                actingAdmin.name || player.name
+            );
 
             if (adminActivity) {
                 const activityTodayPath = `admins.${player.id}.servers.${this.options.name}.activity.${currentDate}`;

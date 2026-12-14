@@ -1,9 +1,10 @@
 import BigNumber from "bignumber.js";
 import mongoose, { FilterQuery, ObjectId } from "mongoose";
 import infractionsSchema from "../models/infractionsSchema";
-import logSchema, { ILog, platforms } from "../models/logSchema";
+import logSchema, { IAdminIdentity, ILog, platforms } from "../models/logSchema";
 import warnsSchema from "../models/warnsSchema";
 import logger from "../utils/logger";
+import { isPlayFabID, normalizePlayFabID } from "../utils/AdminIdentity";
 import { parsePlayerID } from "../utils/PlayerID";
 
 interface Options {
@@ -11,6 +12,48 @@ interface Options {
     database: string;
     username: string;
     password: string;
+}
+
+function escapeRegex(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Matches both structured admin identity fields and legacy `admin` strings
+ * shaped `Name (ID)`. The legacy regex is case-insensitive because PlayFab
+ * IDs are stored upper-case by the API but operators may paste lower-case.
+ */
+function adminSearchQuery(ids: string[]) {
+    const searchIDs = [
+        ...new Set(
+            ids
+                .filter((id) => typeof id === "string")
+                .map((id) => id.trim())
+                .filter(Boolean)
+                .map((id) => (isPlayFabID(id) ? normalizePlayFabID(id) : id))
+        ),
+    ];
+
+    if (!searchIDs.length) return { _id: { $in: [] } };
+
+    return {
+        $or: [
+            { "adminIdentity.discordID": { $in: searchIDs } },
+            { "adminIdentity.playFabID": { $in: searchIDs } },
+            { "adminIdentity.steamID": { $in: searchIDs } },
+            {
+                admin: {
+                    // Legacy records are shaped `Name (ID)`; anchor to the
+                    // trailing parenthesised ID so an ID embedded elsewhere
+                    // cannot pull in another admin's records.
+                    $regex: `\\((${searchIDs
+                        .map(escapeRegex)
+                        .join("|")})\\)\\s*$`,
+                    $options: "i",
+                },
+            },
+        ],
+    };
 }
 
 export default class Database {
@@ -50,7 +93,8 @@ export default class Database {
     async getPlayerHistory(
         platformIDs: string[],
         searchForAdmin?: boolean,
-        filter: FilterQuery<ILog> = {}
+        filter: FilterQuery<ILog> = {},
+        adminIDs?: string[]
     ): Promise<{
         ids: {
             playFabID?: string;
@@ -62,19 +106,21 @@ export default class Database {
         platformIDs = platformIDs.filter((p) => typeof p === "string");
         const platforms = platformIDs.map((id) => parsePlayerID(id));
         const searchIDs: string[] = platformIDs;
+        const adminSearchIDs =
+            searchForAdmin && adminIDs?.length ? adminIDs : searchIDs;
 
         const playerhistoryData = await this.Logs.find({
-            $or: [
-                searchForAdmin
-                    ? {
-                          admin: { $regex: searchIDs.join("|") },
-                      }
-                    : {
-                          // "ids.platform": { $in: searchPlatforms },
-                          "ids.id": { $in: searchIDs },
-                      },
-                { id: { $in: [...new Set(searchIDs)] } },
-            ],
+            ...(searchForAdmin
+                ? adminSearchQuery(adminSearchIDs)
+                : {
+                      $or: [
+                          {
+                              // "ids.platform": { $in: searchPlatforms },
+                              "ids.id": { $in: searchIDs },
+                          },
+                          { id: { $in: [...new Set(searchIDs)] } },
+                      ],
+                  }),
             ...filter,
         });
 
@@ -82,9 +128,7 @@ export default class Database {
             logger.debug(
                 "Bot",
                 searchForAdmin
-                    ? `Punishment history (IDs: ${platforms
-                          .map((p) => `${p.platform}:${p.id}`)
-                          .join(",")})`
+                    ? `Punishment history (IDs: ${adminSearchIDs.join(",")})`
                     : `History found (IDs: ${platforms
                           .map((p) => `${p.platform}:${p.id}`)
                           .join(",")})`
@@ -93,9 +137,9 @@ export default class Database {
             logger.debug(
                 "Bot",
                 searchForAdmin
-                    ? `No punishment history data was found (IDs: ${platforms
-                          .map((p) => `${p.platform}:${p.id}`)
-                          .join(",")})`
+                    ? `No punishment history data was found (IDs: ${adminSearchIDs.join(
+                          ","
+                      )})`
                     : `No history data was found (IDs: ${platforms
                           .map((p) => `${p.platform}:${p.id}`)
                           .join(",")})`
@@ -122,49 +166,56 @@ export default class Database {
         };
     }
 
-    async deletePlayerHistory(platformIDs: string[], searchForAdmin?: boolean) {
+    async deletePlayerHistory(
+        platformIDs: string[],
+        searchForAdmin?: boolean,
+        adminIDs?: string[]
+    ) {
         platformIDs = platformIDs.filter((p) => typeof p === "string");
         const searchIDs: string[] = [...platformIDs];
+        const adminSearchIDs =
+            searchForAdmin && adminIDs?.length ? adminIDs : searchIDs;
 
-        return await this.Logs.deleteMany({
-            $or: [
-                searchForAdmin
-                    ? {
-                          admin: { $regex: searchIDs.join("|") },
-                      }
-                    : {
-                          // "ids.platform": { $in: searchPlatforms },
-                          "ids.id": { $in: searchIDs },
-                      },
-                { id: { $in: [...new Set(searchIDs)] } },
-            ],
-        });
+        return await this.Logs.deleteMany(
+            searchForAdmin
+                ? adminSearchQuery(adminSearchIDs)
+                : {
+                      $or: [
+                          {
+                              // "ids.platform": { $in: searchPlatforms },
+                              "ids.id": { $in: searchIDs },
+                          },
+                          { id: { $in: [...new Set(searchIDs)] } },
+                      ],
+                  }
+        );
     }
 
     async getPlayerPunishment(
         platformIDs: string[],
         punishmentIDs: ObjectId[],
-        searchForAdmin?: boolean
+        searchForAdmin?: boolean,
+        adminIDs?: string[]
     ): Promise<ILog[]> {
         platformIDs = platformIDs.filter((p) => typeof p === "string");
         const searchIDs: string[] = [...platformIDs];
+        const adminSearchIDs =
+            searchForAdmin && adminIDs?.length ? adminIDs : searchIDs;
 
         const playerPunishmentData = await this.Logs.find({
-            $or: [
+            $and: [
                 searchForAdmin
-                    ? {
-                          _id: { $in: punishmentIDs },
-                          admin: { $regex: searchIDs.join("|") },
-                      }
+                    ? adminSearchQuery(adminSearchIDs)
                     : {
-                          _id: { $in: punishmentIDs },
-                          // "ids.platform": { $in: searchPlatforms },
-                          "ids.id": { $in: searchIDs },
+                          $or: [
+                              {
+                                  // "ids.platform": { $in: searchPlatforms },
+                                  "ids.id": { $in: searchIDs },
+                              },
+                              { id: { $in: [...new Set(searchIDs)] } },
+                          ],
                       },
-                {
-                    _id: { $in: punishmentIDs },
-                    id: { $in: [...new Set(searchIDs)] },
-                },
+                { _id: { $in: punishmentIDs } },
             ],
         });
 
@@ -172,14 +223,14 @@ export default class Database {
             logger.debug(
                 "Bot",
                 searchForAdmin
-                    ? `Punishment history (IDs: ${searchIDs.join(",")})`
+                    ? `Punishment history (IDs: ${adminSearchIDs.join(",")})`
                     : `History found (IDs: ${searchIDs.join(",")})`
             );
         else
             logger.debug(
                 "Bot",
                 searchForAdmin
-                    ? `No punishment history data was found (IDs: ${searchIDs.join(
+                    ? `No punishment history data was found (IDs: ${adminSearchIDs.join(
                           ","
                       )})`
                     : `No history data was found (IDs: ${searchIDs.join(",")})`
@@ -191,27 +242,28 @@ export default class Database {
         platformIDs: string[],
 
         punishmentIDs: ObjectId[],
-        searchForAdmin?: boolean
+        searchForAdmin?: boolean,
+        adminIDs?: string[]
     ) {
         platformIDs = platformIDs.filter((p) => typeof p === "string");
         const searchIDs: string[] = [...platformIDs];
+        const adminSearchIDs =
+            searchForAdmin && adminIDs?.length ? adminIDs : searchIDs;
 
         return await this.Logs.deleteMany({
-            $or: [
+            $and: [
                 searchForAdmin
-                    ? {
-                          _id: { $in: punishmentIDs },
-                          admin: { $regex: searchIDs.join("|") },
-                      }
+                    ? adminSearchQuery(adminSearchIDs)
                     : {
-                          _id: { $in: punishmentIDs },
-                          // "ids.platform": { $in: searchPlatforms },
-                          "ids.id": { $in: searchIDs },
+                          $or: [
+                              {
+                                  // "ids.platform": { $in: searchPlatforms },
+                                  "ids.id": { $in: searchIDs },
+                              },
+                              { id: { $in: [...new Set(searchIDs)] } },
+                          ],
                       },
-                {
-                    _id: { $in: punishmentIDs },
-                    id: { $in: [...new Set(searchIDs)] },
-                },
+                { _id: { $in: punishmentIDs } },
             ],
         });
     }
@@ -224,6 +276,7 @@ export default class Database {
         type: string;
         date: number;
         admin: string;
+        adminIdentity?: IAdminIdentity;
         reason?: string;
         duration: BigNumber;
     }) {

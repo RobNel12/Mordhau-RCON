@@ -136,3 +136,5 @@ teleportLocations.json
 adminActivity.json
 stats.json
 whitelist.json
+adminIdentities.json
+adminCommandLedger.json

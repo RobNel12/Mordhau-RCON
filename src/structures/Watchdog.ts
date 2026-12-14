@@ -10,6 +10,12 @@ import { GatewayServer, SlashCreator } from 'slash-create';
 import { walk } from 'walk';
 
 import LogHandler from '../handlers/logHandler';
+import {
+    AdminRef,
+    adminRefFromDiscord,
+    resolveAdminRef,
+} from '../services/AdminIdentity';
+import { recordAdminCommandUsage } from '../services/AdminCommandStats';
 import { mentionRole, sendWebhookMessage } from '../services/Discord';
 import { CreateAccount, getServerInfo, Login } from '../services/PlayFab';
 import config, { Role } from '../structures/Config';
@@ -731,6 +737,11 @@ export default class Watchdog {
 
             const summary = summarizeGlobalPunishments(results);
 
+            for (const result of results) {
+                if (result.status === "applied")
+                    this.recordAdminAction(admin, result.name, "ban");
+            }
+
             if (summary.applied > 0) {
                 await this.logHandler.banHandler.execute(
                     punishmentServer || "Global",
@@ -852,6 +863,8 @@ export default class Watchdog {
                     `${player.name} has been globally muted by an admin.`
                 );
 
+                this.recordAdminAction(admin, serverName, "mute");
+
                 servers.push({
                     name: serverName,
                     data: {
@@ -954,6 +967,8 @@ export default class Watchdog {
                     `${player.name} has been globally unbanned by an admin.`
                 );
 
+                this.recordAdminAction(admin, serverName, "unban");
+
                 servers.push({
                     name: serverName,
                     data: {
@@ -1053,6 +1068,8 @@ export default class Watchdog {
                 server.rcon.say(
                     `${player.name} has been globally unmuted by an admin.`
                 );
+
+                this.recordAdminAction(admin, serverName, "unmute");
 
                 servers.push({
                     name: serverName,
@@ -1293,6 +1310,33 @@ export default class Watchdog {
         });
 
         this.launch();
+    }
+
+    public recordAdminAction(
+        admin: AdminRef,
+        server: string,
+        command: string
+    ) {
+        recordAdminCommandUsage(admin, server, command);
+    }
+
+    public recordMemberAdminAction(
+        member: {
+            id: string;
+            displayName: string;
+            user: { discriminator: string };
+        },
+        server: string,
+        command: string
+    ) {
+        recordAdminCommandUsage(
+            adminRefFromDiscord(
+                member.id,
+                `${member.displayName}#${member.user.discriminator}`
+            ),
+            server,
+            command
+        );
     }
 
     public setCacheMaxSize(servers: number) {

@@ -122,6 +122,8 @@ export default class Rename extends SlashCommand {
         try {
             await server.rcon.send(`renameplayer ${player.id} ${newName}`);
 
+            this.bot.recordMemberAdminAction(ctx.member, server.name, "rename");
+
             logger.info(
                 "Command",
                 `${ctx.member.nick || ctx.member.user.username}#${
