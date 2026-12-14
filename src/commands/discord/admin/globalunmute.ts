@@ -96,7 +96,7 @@ export default class GlobalUnmute extends SlashCommand {
         }
 
         try {
-            ComponentConfirmation(
+            await ComponentConfirmation(
                 ctx,
                 {
                     embeds: [

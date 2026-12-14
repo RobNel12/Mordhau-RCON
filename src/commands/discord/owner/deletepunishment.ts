@@ -209,7 +209,7 @@ export default class DeletePunishment extends SlashCommand {
                 "\n------------------\n"
             )}\`\`\``;
 
-            ComponentConfirmation(
+            await ComponentConfirmation(
                 ctx,
                 {
                     embeds: [

@@ -24,7 +24,7 @@ export default class KickHandler extends BasePunishment {
         duration?: BigNumber,
         reason?: string
     ) {
-        this.savePayload({
+        await this.savePayload({
             player,
             server,
             date,

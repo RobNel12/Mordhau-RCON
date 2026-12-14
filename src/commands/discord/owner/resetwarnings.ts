@@ -111,7 +111,7 @@ export default class ResetWarnings extends SlashCommand {
                     true
                 )}) has not been warned`;
 
-            ComponentConfirmation(
+            await ComponentConfirmation(
                 ctx,
                 {
                     embeds: [

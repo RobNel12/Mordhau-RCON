@@ -161,15 +161,21 @@ export class Rcon {
             this.socket!.write(encodePacket({ id, type, payload }));
 
             return new Promise<Packet>((resolve, reject) => {
-                const onEnd = () => (
-                    reject(new Error("Connection closed")),
-                    clearTimeout(timeout)
-                );
+                const onEnd = () => {
+                    this.off("end", onEnd);
+                    clearTimeout(timeout);
+                    reject(new Error("Connection closed"));
+                };
                 this.emitter.on("end", onEnd);
 
                 const timeout = setTimeout(() => {
                     this.off("end", onEnd);
+                    this.callbacks.delete(id);
                     reject(new Error(`Timeout for packet id ${id}`));
+
+                    // A silent socket can never be trusted again: drop it so
+                    // the existing end -> reconnect path takes over.
+                    this.socket?.destroy();
                 }, this.config.timeout);
 
                 this.callbacks.set(id, (packet) => {

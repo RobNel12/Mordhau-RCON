@@ -82,8 +82,11 @@ export default class AutoUpdater {
                 })`
             );
 
+            // A failed comparison (network, DNS, rate limit) is not evidence
+            // that an update is available: never trigger the overwrite path
+            // on uncertainty.
             return {
-                upToDate: false,
+                upToDate: true,
             };
         }
     }
@@ -142,14 +145,21 @@ export default class AutoUpdater {
             await fs.copy(source, destination);
 
             // Install dependencies
-            await new Promise(function (resolve, reject) {
+            await new Promise<void>(function (resolve, reject) {
                 logger.debug(
                     "Auto Updater",
                     "Installing application dependencies in " + destination
                 );
-                const child = exec(`npm install --prefix ${destination}`);
+                const child = exec(
+                    `npm install --prefix ${destination}`,
+                    { timeout: 10 * 60 * 1000 },
+                    (error) => {
+                        if (error) reject(error);
+                        else resolve();
+                    }
+                );
 
-                child.stdout.on("end", resolve);
+                child.on("error", (error) => reject(error));
                 child.stdout.on("data", (data) =>
                     logger.info(
                         "Auto Updater",
@@ -166,7 +176,7 @@ export default class AutoUpdater {
                                 ""
                             )})`
                         );
-                        reject();
+                        reject(new Error(data.toString()));
                     } else {
                         logger.warn(
                             "Auto Updater",

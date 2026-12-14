@@ -136,7 +136,7 @@ export default class RemoveAdmin extends SlashCommand {
                 );
             }
 
-            ComponentConfirmation(
+            await ComponentConfirmation(
                 ctx,
                 {
                     embeds: [

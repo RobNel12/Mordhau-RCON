@@ -98,7 +98,7 @@ export default class GlobalBan extends SlashCommand {
         }
 
         try {
-            ComponentConfirmation(
+            await ComponentConfirmation(
                 ctx,
                 {
                     embeds: [

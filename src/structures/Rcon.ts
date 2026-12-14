@@ -23,6 +23,8 @@ import RCONCommandContext from './RCONCommandContext';
 import StatsConfig from './StatsConfig';
 import Watchdog from './Watchdog';
 
+const RCON_PACKET_TIMEOUT = 10000;
+
 export default class Rcon {
     bot: Watchdog;
     rcon: RconClient;
@@ -171,8 +173,8 @@ export default class Rcon {
             `ban ${player.id} ${duration.toNumber() || 0} ${reason}`
         );
         result = result.split("\n")[0].trim();
-        if (!result.includes("processed successfully")) {
-            return result;
+        if (!result || !result.includes("processed successfully")) {
+            return result || "No response from server";
         }
         // const line = `LogMordhauPlayerController: Display: Admin ${admin.name} (${admin.id}) banned player ${player.id} (Duration: ${duration}, Reason: ${reason})`;
         // const lineDate = new Date();
@@ -192,14 +194,21 @@ export default class Rcon {
 
         if (!shouldSave) return;
 
-        this.bot.logHandler.banHandler.execute(
-            server,
-            new Date(),
-            player,
-            admin,
-            duration,
-            reason
-        );
+        try {
+            await this.bot.logHandler.banHandler.execute(
+                server,
+                new Date(),
+                player,
+                admin,
+                duration,
+                reason
+            );
+        } catch (error) {
+            logger.error(
+                "Bot",
+                `Failed to save ban (Error: ${error?.message || error})`
+            );
+        }
     }
 
     async unbanUser(
@@ -226,8 +235,8 @@ export default class Rcon {
 
         let result = await this.rcon.send(`unban ${player.id}`);
         result = result.split("\n")[0].trim();
-        if (!result.includes("processed successfully")) {
-            return result;
+        if (!result || !result.includes("processed successfully")) {
+            return result || "No response from server";
         }
 
         // const line = `LogMordhauPlayerController: Display: Admin ${admin.name} (${admin.id}) unbanned player ${player.id}`;
@@ -244,12 +253,19 @@ export default class Rcon {
 
         if (!shouldSave) return;
 
-        this.bot.logHandler.unbanHandler.execute(
-            server,
-            new Date(),
-            player,
-            admin
-        );
+        try {
+            await this.bot.logHandler.unbanHandler.execute(
+                server,
+                new Date(),
+                player,
+                admin
+            );
+        } catch (error) {
+            logger.error(
+                "Bot",
+                `Failed to save unban (Error: ${error?.message || error})`
+            );
+        }
     }
 
     async kickUser(
@@ -277,8 +293,8 @@ export default class Rcon {
 
         let result = await this.rcon.send(`kick ${player.id} ${reason}`);
         result = result.split("\n")[0].trim();
-        if (!result.includes("succeeded")) {
-            return result;
+        if (!result || !result.includes("succeeded")) {
+            return result || "No response from server";
         }
         // const line = `LogMordhauPlayerController: Display: Admin ${admin.name} (${admin.id}) kicked player ${player.id} (Reason: ${reason})`;
         // const lineDate = new Date();
@@ -295,14 +311,21 @@ export default class Rcon {
 
         if (!shouldSave) return;
 
-        this.bot.logHandler.kickHandler.execute(
-            server,
-            new Date(),
-            player,
-            admin,
-            null,
-            reason
-        );
+        try {
+            await this.bot.logHandler.kickHandler.execute(
+                server,
+                new Date(),
+                player,
+                admin,
+                null,
+                reason
+            );
+        } catch (error) {
+            logger.error(
+                "Bot",
+                `Failed to save kick (Error: ${error?.message || error})`
+            );
+        }
     }
 
     async muteUser(
@@ -346,8 +369,8 @@ export default class Rcon {
             `mute ${player.id} ${duration.toNumber() || 0}`
         );
         result = result.split("\n")[0].trim();
-        if (!result.includes("processed successfully")) {
-            return result;
+        if (!result || !result.includes("processed successfully")) {
+            return result || "No response from server";
         }
 
         // const line = `LogMordhauPlayerController: Display: Admin ${admin.name} (${admin.id}) muted player ${player.id} (Duration: ${duration})`;
@@ -362,13 +385,20 @@ export default class Rcon {
 
         if (!shouldSave) return;
 
-        this.bot.logHandler.muteHandler.execute(
-            server,
-            new Date(),
-            player,
-            admin,
-            duration
-        );
+        try {
+            await this.bot.logHandler.muteHandler.execute(
+                server,
+                new Date(),
+                player,
+                admin,
+                duration
+            );
+        } catch (error) {
+            logger.error(
+                "Bot",
+                `Failed to save mute (Error: ${error?.message || error})`
+            );
+        }
     }
 
     async unmuteUser(
@@ -404,8 +434,8 @@ export default class Rcon {
         // return console.log(res);
         let result = await this.rcon.send(`unmute ${player.id}`);
         result = result.split("\n")[0].trim();
-        if (!result.includes("processed successfully")) {
-            return result;
+        if (!result || !result.includes("processed successfully")) {
+            return result || "No response from server";
         }
 
         this.say(`${player.name} has been unmuted by an admin.`);
@@ -419,12 +449,19 @@ export default class Rcon {
 
         if (!shouldSave) return;
 
-        this.bot.logHandler.unmuteHandler.execute(
-            server,
-            new Date(),
-            player,
-            admin
-        );
+        try {
+            await this.bot.logHandler.unmuteHandler.execute(
+                server,
+                new Date(),
+                player,
+                admin
+            );
+        } catch (error) {
+            logger.error(
+                "Bot",
+                `Failed to save unmute (Error: ${error?.message || error})`
+            );
+        }
     }
 
     async send(message: string) {
@@ -834,6 +871,17 @@ export default class Rcon {
 
     async getPlayerToCache(id: string) {
         const player = await LookupPlayer(id);
+
+        if (!player?.id || !player.ids) {
+            logger.debug(
+                "RCON",
+                `Could not resolve player ${id}, not caching (Server: ${this.options.name})`
+            );
+            this.bot.cachedPlayers.del(id);
+
+            return;
+        }
+
         const data = {
             server: this.options.name,
             ...player,
@@ -926,6 +974,16 @@ export default class Rcon {
         const server = this.options.name;
 
         const player = await this.getPlayerToCache(id);
+
+        if (!player?.id || !player.ids) {
+            logger.error(
+                "Server",
+                `Could not resolve joining player ${id}, skipping join handling (Server: ${this.options.name})`
+            );
+
+            return;
+        }
+
         const admin = this.admins.has(player.id);
 
         if (await this.bot.whitelist.check(this, player)) return;
@@ -1140,11 +1198,12 @@ export default class Rcon {
         if (bans < 3) return;
 
         if (!this.bot.naughtyPlayers.has(player.id)) {
-            this.bot.naughtyPlayers.set(
-                player.id,
+            const cachedPlayer =
                 this.bot.cachedPlayers.get(player.id) ||
-                (await this.getPlayerToCache(player.id))
-            );
+                (await this.getPlayerToCache(player.id));
+
+            if (cachedPlayer?.id && cachedPlayer.ids)
+                this.bot.naughtyPlayers.set(player.id, cachedPlayer);
         }
 
         if (!this.tempCurrentPlayers.includes(player.id)) {
@@ -1184,6 +1243,16 @@ export default class Rcon {
         const server = this.options.name;
         const player =
             this.bot.cachedPlayers.get(id) || (await this.getPlayerToCache(id));
+
+        if (!player?.id || !player.ids) {
+            logger.error(
+                "Server",
+                `Could not resolve leaving player ${id}, skipping leave handling (Server: ${this.options.name})`
+            );
+
+            return;
+        }
+
         const admin = this.admins.has(player.id);
         const punishedPlayer = this.bot.punishedPlayers.get(player.id);
 
@@ -1380,6 +1449,24 @@ export default class Rcon {
         const player =
             this.bot.cachedPlayers.get(playerID) ||
             (await this.getPlayerToCache(playerID));
+
+        if (!admin?.id || !admin.ids) {
+            logger.error(
+                "Server",
+                `Could not resolve punishing admin ${adminID}, skipping punishment (Server: ${this.options.name})`
+            );
+
+            return;
+        }
+
+        if (!player?.id || !player.ids) {
+            logger.error(
+                "Server",
+                `Could not resolve punished player ${playerID}, skipping punishment (Server: ${this.options.name})`
+            );
+
+            return;
+        }
 
         if (this.options.adminListSaving && !this.admins.has(adminID)) {
             await this.saveAdmins();
@@ -1629,7 +1716,7 @@ export default class Rcon {
             host: this.options.host,
             port: this.options.port,
             password: this.options.password,
-            timeout: 999999999,
+            timeout: RCON_PACKET_TIMEOUT,
         });
 
         this.rcon.on("connect", () => {
@@ -1762,7 +1849,7 @@ export default class Rcon {
             );
         });
 
-        this.rcon.on("broadcast", async (data: string) => {
+        const onBroadcast = async (data: string) => {
             logger.debug(
                 "RCON Broadcast",
                 `${data} (Server: ${this.options.name})`
@@ -1859,13 +1946,36 @@ export default class Rcon {
 
                 const string = data.replace("Punishment: Admin", "");
                 const d = string.match(/(.*)player(.*)/);
+
+                if (!d) {
+                    logger.debug(
+                        "RCON",
+                        `Failed to parse punishment message (${data})`
+                    );
+
+                    return;
+                }
+
                 const s1 = d[1].split(" ");
                 const s2 = d[2].split(" ");
                 const punishment = s1[s1.length - 2];
-                const adminID = s1[s1.length - 3].replace(/\(|\)/g, "");
+                const adminID = (s1[s1.length - 3] || "").replace(
+                    /\(|\)/g,
+                    ""
+                );
                 const playerID = s2[1];
+
+                if (!punishment || !adminID || !playerID) {
+                    logger.debug(
+                        "RCON",
+                        `Failed to parse punishment message (${data})`
+                    );
+
+                    return;
+                }
+
                 const duration = new BigNumber(
-                    string.split(": ")[1]?.split(", ")[0].replace(")", "")
+                    string.split(": ")[1]?.split(", ")[0]?.replace(")", "")
                 );
                 const reason = string.split(": ")[2]?.replace(")", "");
 
@@ -2108,6 +2218,8 @@ export default class Rcon {
 
                 const message = data.split(": ")[2];
 
+                if (!message) return;
+
                 const killFeed = parseMessage(message);
 
                 if (!killFeed) return;
@@ -2131,10 +2243,21 @@ export default class Rcon {
 
                 const message = data.split(": ")[2];
 
+                if (!message) return;
+
                 const playerID = parseMessage(message);
 
                 this.onSuicide(playerID);
             }
+        };
+
+        this.rcon.on("broadcast", (data: string) => {
+            onBroadcast(data).catch((error) =>
+                logger.error(
+                    "RCON",
+                    `Error occurred while handling broadcast (Server: ${this.options.name}, Error: ${error?.message || error})`
+                )
+            );
         });
 
         clearInterval(this.keepAlive);

@@ -21,7 +21,7 @@ export default class UnmuteHandler extends BasePunishment {
             name?: string;
         }
     ) {
-        this.savePayload({
+        await this.savePayload({
             player,
             server,
             date,

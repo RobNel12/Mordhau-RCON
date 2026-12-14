@@ -196,6 +196,16 @@ export default class AutoMod {
         ).join(", ");
 
         const infractionThresholds = config.get("automod.infractionThresholds");
+
+        if (!Object.keys(infractionThresholds).length) {
+            logger.error(
+                "AutoMod",
+                "No automod infraction thresholds configured, skipping punishment"
+            );
+
+            return;
+        }
+
         const highestInfractionThreshold = parseInt(
             Object.keys(infractionThresholds).reduce((a, b) =>
                 parseInt(a) > parseInt(b) ? a : b

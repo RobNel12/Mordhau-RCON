@@ -8,6 +8,7 @@ import {
 } from "slash-create";
 
 import { Embed } from "../structures/DiscordEmbed";
+import logger from "../utils/logger";
 
 // Cant get type from slash-create so made a hack
 type ComponentRegisterCallback = (ctx: ComponentContext) => void;
@@ -105,7 +106,26 @@ function send(webhookCredentials: { id: string; token: string }, content: any) {
             body: requestBody,
             headers,
         }
-    );
+    )
+        .then((response) => {
+            if (!response.ok) {
+                logger.warn(
+                    "Discord",
+                    `Webhook request failed (Status: ${response.status}, Endpoint: ${webhookCredentials.id})`
+                );
+            }
+
+            return response;
+        })
+        .catch((error) => {
+            logger.error(
+                "Discord",
+                `Webhook request failed (Error: ${error?.message || error
+                }, Endpoint: ${webhookCredentials.id})`
+            );
+
+            return null;
+        });
 }
 
 export function mentionRole(id: string) {
@@ -145,20 +165,33 @@ export async function ComponentConfirmation(
         ],
     });
 
-    ctx.registerComponent("confirm", confirm);
-
-    ctx.registerComponent(
-        "cancel",
-        cancel
-            ? cancel
-            : async (btnCtx) => {
-                if (ctx.user.id !== btnCtx.user.id) return;
-
-                await btnCtx.editParent({
-                    content: "Cancelled!",
-                    embeds: [],
-                    components: [],
-                });
+    const safeComponentCallback = (callback: ComponentRegisterCallback) => {
+        return async (btnCtx: ComponentContext) => {
+            try {
+                await callback(btnCtx);
+            } catch (error) {
+                logger.error(
+                    "Discord",
+                    `Component interaction failed (Error: ${error?.message || error
+                    })`
+                );
             }
-    );
+        };
+    };
+
+    const cancelCallback: ComponentRegisterCallback = cancel
+        ? cancel
+        : async (btnCtx) => {
+            if (ctx.user.id !== btnCtx.user.id) return;
+
+            await btnCtx.editParent({
+                content: "Cancelled!",
+                embeds: [],
+                components: [],
+            });
+        };
+
+    ctx.registerComponent("confirm", safeComponentCallback(confirm));
+
+    ctx.registerComponent("cancel", safeComponentCallback(cancelCallback));
 }

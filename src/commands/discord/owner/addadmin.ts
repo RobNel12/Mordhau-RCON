@@ -136,7 +136,7 @@ export default class AddAdmin extends SlashCommand {
                 );
             }
 
-            ComponentConfirmation(
+            await ComponentConfirmation(
                 ctx,
                 {
                     embeds: [
