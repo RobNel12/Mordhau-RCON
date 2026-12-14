@@ -4,6 +4,11 @@ import { addMinutes, formatDistanceToNow } from 'date-fns';
 import pluralize from 'pluralize';
 import { CommandContext, CommandOptionType, SlashCreator } from 'slash-create';
 
+import {
+    ResolvedAdminIdentity,
+    resolveAdminInput,
+    resolveAdminSearch,
+} from '../../../services/AdminIdentity';
 import { ComponentConfirmation } from '../../../services/Discord';
 import { LookupPlayer } from '../../../services/PlayFab';
 import config, { Role } from '../../../structures/Config';
@@ -100,21 +105,53 @@ export default class DeleteHistory extends SlashCommand {
             player: ctx.options.player as string,
         };
 
-        const ingamePlayer = await this.bot.rcon.getIngamePlayer(
-            ctx.options.player as string
-        );
-        const player =
-            this.bot.cachedPlayers.get(ingamePlayer?.id || options.player) ||
-            (await LookupPlayer(ingamePlayer?.id || options.player));
+        let player: {
+            ids: { playFabID: string; steamID?: string };
+            id: string;
+            name?: string;
+        };
+        let adminIdentity: ResolvedAdminIdentity;
 
-        if (!player?.id) {
-            return await ctx.send("Invalid player provided");
+        if (options.type === "admin") {
+            adminIdentity = await resolveAdminInput(options.player);
+
+            if (!adminIdentity.ids.length) {
+                const ingamePlayer = await this.bot.rcon.getIngamePlayer(
+                    options.player
+                );
+                if (ingamePlayer?.id)
+                    adminIdentity = resolveAdminSearch([ingamePlayer.id]);
+            }
+
+            if (!adminIdentity.ids.length) {
+                return await ctx.send("Invalid admin provided");
+            }
+        } else {
+            const ingamePlayer = await this.bot.rcon.getIngamePlayer(
+                ctx.options.player as string
+            );
+            player =
+                this.bot.cachedPlayers.get(
+                    ingamePlayer?.id || options.player
+                ) || (await LookupPlayer(ingamePlayer?.id || options.player));
+
+            if (!player?.id) {
+                return await ctx.send("Invalid player provided");
+            }
         }
 
         try {
-            const playerHistory = await this.bot.database.getPlayerHistory(
-                [player.ids.playFabID, player.ids.steamID],
+            const platformIDs =
                 options.type === "admin"
+                    ? [adminIdentity.playFabID, adminIdentity.steamID].filter(
+                          Boolean
+                      )
+                    : [player.ids.playFabID, player.ids.steamID];
+            const playerHistory = await this.bot.database.getPlayerHistory(
+                platformIDs,
+                options.type === "admin",
+                {},
+                options.type === "admin" ? adminIdentity.ids : undefined
             );
 
             let pastOffenses: string;
@@ -213,16 +250,38 @@ export default class DeleteHistory extends SlashCommand {
                 pastOffenses = "See attached text file";
             }
 
+            const targetName =
+                options.type === "admin"
+                    ? adminIdentity.name ||
+                      adminIdentity.playFabID ||
+                      adminIdentity.discordID
+                    : player.name;
+            const adminIDParts = [
+                adminIdentity?.discordID
+                    ? `DiscordID: ${adminIdentity.discordID}`
+                    : undefined,
+                adminIdentity?.playFabID
+                    ? `PlayFabID: ${adminIdentity.playFabID}`
+                    : undefined,
+                adminIdentity?.steamID
+                    ? `SteamID: ${adminIdentity.steamID}`
+                    : undefined,
+            ].filter((part) => typeof part !== "undefined");
+            const targetDescription =
+                options.type === "admin"
+                    ? `${targetName} (${adminIDParts.join(", ")})`
+                    : `${player.name} (${outputPlayerIDs(
+                          player.ids,
+                          true
+                      )})`;
+
             ComponentConfirmation(
                 ctx,
                 {
                     embeds: [
                         {
                             description: `Are you sure you want to delete \`${options.type
-                                }\` history of ${player.name} (${outputPlayerIDs(
-                                    player.ids,
-                                    true
-                                )})?`,
+                                }\` history of ${targetDescription}?`,
                             fields: [
                                 {
                                     name:
@@ -245,23 +304,24 @@ export default class DeleteHistory extends SlashCommand {
                 async (btnCtx) => {
                     if (ctx.user.id !== btnCtx.user.id) return;
                     await this.bot.database.deletePlayerHistory(
-                        [options.player],
+                        platformIDs,
+                        options.type === "admin",
                         options.type === "admin"
+                            ? adminIdentity.ids
+                            : undefined
                     );
 
                     logger.info(
                         "Command",
                         `${ctx.member.displayName}#${ctx.member.user.discriminator
-                        } deleted ${options.type} history of ${player.name
-                        } (${outputPlayerIDs(player.ids, true)})`
+                        } deleted ${options.type} history of ${targetDescription}`
                     );
 
                     await btnCtx.editParent({
                         embeds: [
                             {
                                 description: `Cleared \`${options.type
-                                    }\` punishment of ${player.name
-                                    } (${outputPlayerIDs(player.ids, true)})`,
+                                    }\` punishment of ${targetDescription}`,
                                 fields: [
                                     {
                                         name: `Deleted Data (${playerHistory.history.length})`,

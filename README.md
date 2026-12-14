@@ -90,9 +90,48 @@ addadmin
 removeadmin
 globaladdadmin
 globalremoveadmin
+linkadmin
+linkplayfab
 rcon
 update
 ```
+
+#### Admin identity linking
+
+Admin history and admin-command usage are keyed by one canonical admin
+identity. A Discord user can be linked to exactly one PlayFab ID (plus its
+Steam ID and in-game name). Registration only maps identity: it never grants,
+changes, or implies Discord moderation permissions. Access still comes from
+the `discord.roles` command lists.
+
+| Command | Who can run it | What it does |
+| ------- | -------------- | ------------ |
+| `/linkplayfab playfabid:<id>` | Roles with `linkplayfab` in their `commands` list | Links the caller's Discord user to the exact 16-character PlayFab ID. Refuses a PlayFab ID already linked to another Discord user. |
+| `/linkadmin member:<@user> playfabid:<id> [force]` | Roles with `linkadmin` in their `commands` list (head admins) | Links or relinks any member. `force:true` moves a PlayFab ID from another Discord user and records the previous owner. |
+
+The supplied value must be an exact PlayFab ID, validated through PlayFab.
+Player names and Steam IDs are rejected because names are not unique. The
+registry is stored in `adminIdentities.json` (ignored by git) with the in-game
+name, Steam ID when resolvable, who linked or relinked it, when, and the
+previous value. Names are refreshed from normal PlayFab lookups. Relinks keep
+the old PlayFab/Steam IDs as aliases so older records stay findable.
+
+`/history type:Admin` accepts a Discord ID, PlayFab ID, Steam ID, or a legacy
+`Name (ID)` string and returns one history across Discord and game-server
+actions. `/adminactions` and `/admins` aggregate the same canonical identity,
+so one admin appears once even when both a PlayFab-keyed and a Discord-keyed
+entry exist. Legacy records are matched by parsing the trailing ID out of the
+`admin` string; no migration is required.
+
+If you want structured `adminIdentity` fields on existing Mongo punishment
+documents, run the optional idempotent backfill after building:
+
+```
+npm run migrate:admin-identity
+# or: node dist/migration/backfillAdminIdentity.js
+```
+
+The backfill only adds fields; it never rewrites the legacy `admin` string.
 
 ##### Ingame
 

@@ -6,6 +6,7 @@ import {
     SlashCreator,
 } from "slash-create";
 import { ComponentConfirmation } from "../../../services/Discord";
+import { resolveLinkedPlayer } from "../../../services/AdminIdentity";
 import { LookupPlayer } from "../../../services/PlayFab";
 import config, { Role } from "../../../structures/Config";
 import SlashCommand from "../../../structures/SlashCommand";
@@ -86,6 +87,7 @@ export default class GlobalUnban extends SlashCommand {
 
         const player =
             this.bot.cachedPlayers.get(options.player) ||
+            resolveLinkedPlayer(options.player) ||
             (await LookupPlayer(options.player));
 
         if (!player?.id) {

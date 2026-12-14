@@ -150,6 +150,8 @@ export default class Warn extends SlashCommand {
                 { new: true, upsert: true }
             );
 
+            this.bot.recordMemberAdminAction(ctx.member, server.name, "warn");
+
             const infractionThresholds = config.get(
                 "warns.infractionThresholds"
             );

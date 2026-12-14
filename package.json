@@ -19,6 +19,7 @@
                 "build:watch": "tsc --skipLibCheck --watch --preserveWatchOutput",
                 "dev": "cross-env NODE_ENV=development LOG_LEVEL=debug ts-node-dev --respawn --transpile-only --ignore-watch .autoUpdater/ --ignore-watch teleportLocations.json --ignore-watch adminActivity.json --ignore-watch stats.json -- src/index.ts",
                 "migrate": "node dist/migration/migrate.js",
+                "migrate:admin-identity": "node dist/migration/backfillAdminIdentity.js",
                 "prerelease": "husky install && rimraf dist && yarn run build && git add .",
                 "release": "standard-version -a",
                 "postrelease": "yarn run release:tags && yarn run release:github",

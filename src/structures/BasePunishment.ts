@@ -3,6 +3,10 @@ import { addMinutes, formatDistanceToNow } from "date-fns";
 import fetch from "node-fetch";
 import pluralize from "pluralize";
 import { ILog } from "../models/logSchema";
+import {
+    buildAdminFields,
+    resolveAdminRef,
+} from "../services/AdminIdentity";
 import { sendWebhookEmbed, sendWebhookMessage } from "../services/Discord";
 import { LookupPlayer } from "../services/PlayFab";
 import config from "../structures/Config";
@@ -125,19 +129,21 @@ export default abstract class BasePunishment {
             ids: { playFabID: string; steamID?: string };
             id: string;
             name?: string;
+            discordID?: string;
         };
         duration?: BigNumber;
         reason?: string;
         global?: boolean;
     }) {
+        const actingAdmin = resolveAdminRef(payload.admin);
         const type = `${payload.global && this.type !== "KICK" ? "GLOBAL " : ""
             }${this.type}` as Types;
         const duration = new BigNumber(payload.duration);
 
         logger.info(
             "Bot",
-            `${payload.admin.name} (${outputPlayerIDs(
-                payload.admin.ids
+            `${actingAdmin.name} (${outputPlayerIDs(
+                actingAdmin.ids
             )}) ${type.toLowerCase().replace("global", "globally")}${["BAN", "UNBAN", "GLOBAL BAN", "GLOBAL UNBAN"].includes(type)
                 ? "ned"
                 : type === "KICK"
@@ -167,7 +173,7 @@ export default abstract class BasePunishment {
         if (["KICK", "BAN", "GLOBAL BAN"].includes(type))
             this.bot.punishedPlayers.set(payload.player.id, {
                 punishment: type,
-                admin: payload.admin,
+                admin: actingAdmin,
             });
 
         const playerHistory = await this.bot.database.getPlayerHistory([
@@ -203,6 +209,7 @@ export default abstract class BasePunishment {
 
         this.sendMessage({
             ...payload,
+            admin: actingAdmin,
             player: {
                 ids: {
                     playFabID,
@@ -244,7 +251,8 @@ export default abstract class BasePunishment {
             server: payload.server,
             id: payload.player.id,
             date: new Date(payload.date).getTime(),
-            admin: `${payload.admin.name} (${payload.admin.id})`,
+            admin: `${actingAdmin.name} (${actingAdmin.id})`,
+            adminIdentity: buildAdminFields(actingAdmin),
             reason: payload.reason,
             duration: duration,
         });

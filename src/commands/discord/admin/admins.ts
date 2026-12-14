@@ -6,6 +6,7 @@ import removeMarkdown from 'remove-markdown';
 import { CommandContext, CommandOptionType, Message, SlashCreator } from 'slash-create';
 import { getBorderCharacters, table } from 'table';
 
+import { resolveAdminSearch } from '../../../services/AdminIdentity';
 import AdminActivityConfig from '../../../structures/AdminActivityConfig';
 import config, { Role } from '../../../structures/Config';
 import SlashCommand from '../../../structures/SlashCommand';
@@ -121,15 +122,52 @@ export default class Admins extends SlashCommand {
             const ingamePlayers = await server.rcon.getIngamePlayers();
             const currentDate = new Date().toISOString().slice(0, 10);
 
-            let admins: {
+            type AdminRow = {
                 id: string;
+                discordID?: string;
                 name: string;
-                lastActivity: number | string;
+                lastActivity: number | string | null;
                 totalPlayTime: number;
                 punishmentsMade?: number;
-            }[] = [];
+            };
+
+            const mergeLastActivity = (
+                current: number | string | null,
+                next: number | string | null
+            ): number | string | null => {
+                if (current === "online now" || next === "online now")
+                    return "online now";
+                if (typeof current === "number" && typeof next === "number")
+                    return Math.max(current, next);
+                if (typeof current === "number") return current;
+                if (typeof next === "number") return next;
+                return null;
+            };
+
+            const adminRows = new Map<string, AdminRow>();
+
             for (let i = 0; i < adminList.length; i++) {
                 const adminID = adminList[i];
+                const resolved = resolveAdminSearch([adminID]);
+                const identity = resolved.identity;
+                const key =
+                    identity?.discordID ||
+                    resolved.playFabID ||
+                    adminID;
+
+                let row = adminRows.get(key);
+
+                if (!row) {
+                    row = {
+                        id: identity?.playFabID || adminID,
+                        discordID: identity?.discordID,
+                        name: identity?.name || "",
+                        lastActivity: null,
+                        totalPlayTime: 0,
+                    };
+                    adminRows.set(key, row);
+                }
+
                 const inAdminActivityFile = AdminActivityConfig.get(
                     `admins.${adminID}`
                 );
@@ -158,40 +196,42 @@ export default class Admins extends SlashCommand {
                     const lastActivityDate = Object.keys(activities)
                         .sort()
                         .reverse()[0];
+                    const activityIsToday = lastActivityDate
+                        ? isToday(parseISO(lastActivityDate))
+                        : false;
 
-                    admins.push({
-                        id: adminID,
-                        name: AdminActivityConfig.get(`admins.${adminID}.name`),
-                        lastActivity: ingamePlayers.find(
-                            (a) => a.id === adminID
-                        )
+                    row.name =
+                        row.name ||
+                        AdminActivityConfig.get(`admins.${adminID}.name`);
+                    row.lastActivity = mergeLastActivity(
+                        row.lastActivity,
+                        ingamePlayers.find((a) => a.id === adminID)
                             ? "online now"
                             : Boolean(lastActivity.endedAt)
-                                ? lastActivity.endedAt
-                                : null,
-                        totalPlayTime: lastActivities.reduce(
-                            (a, b, index) =>
-                                a +
-                                b.duration +
-                                (index !== 0 &&
-                                    !isToday(parseISO(lastActivityDate))
-                                    ? 0
-                                    : !lastActivities.some((a) => a.startedAt)
-                                        ? 0
-                                        : Math.round(
-                                            (new Date().getTime() -
-                                                (lastActivity.startedAt ||
-                                                    new Date(
-                                                        new Date()
-                                                            .toISOString()
-                                                            .slice(0, 10)
-                                                    ).getTime())) /
-                                            1000 /
-                                            60
-                                        )),
-                            0
-                        ),
-                    });
+                            ? lastActivity.endedAt
+                            : null
+                    );
+                    row.totalPlayTime += lastActivities.reduce(
+                        (a, b, index) =>
+                            a +
+                            b.duration +
+                            (index !== 0 && !activityIsToday
+                                ? 0
+                                : !lastActivities.some((a) => a.startedAt)
+                                ? 0
+                                : Math.round(
+                                      (new Date().getTime() -
+                                          (lastActivity.startedAt ||
+                                              new Date(
+                                                  new Date()
+                                                      .toISOString()
+                                                      .slice(0, 10)
+                                              ).getTime())) /
+                                          1000 /
+                                          60
+                                  )),
+                        0
+                    );
                 } else {
                     const ingamePlayer = ingamePlayers.find(
                         (a) => a.id === adminID
@@ -204,29 +244,32 @@ export default class Admins extends SlashCommand {
                             ingamePlayer?.id || adminID
                         ));
 
-                    AdminActivityConfig.set(`admins.${player.id}`, {
-                        name: player.name,
-                        servers: {
-                            [server.name]: {
-                                activity: {
-                                    [currentDate]: {
-                                        startedAt: 0,
-                                        endedAt: 0,
-                                        duration: 0,
+                    if (player?.id) {
+                        AdminActivityConfig.set(`admins.${player.id}`, {
+                            name: player.name,
+                            servers: {
+                                [server.name]: {
+                                    activity: {
+                                        [currentDate]: {
+                                            startedAt: 0,
+                                            endedAt: 0,
+                                            duration: 0,
+                                        },
                                     },
                                 },
                             },
-                        },
-                    });
+                        });
 
-                    admins.push({
-                        id: adminID,
-                        name: player.name,
-                        lastActivity: ingamePlayer?.id ? "online now" : null,
-                        totalPlayTime: ingamePlayer?.id ? 0 : 0,
-                    });
+                        row.name = row.name || player.name;
+                        row.lastActivity = mergeLastActivity(
+                            row.lastActivity,
+                            ingamePlayer?.id ? "online now" : null
+                        );
+                    }
                 }
             }
+
+            const admins = [...adminRows.values()];
 
             // const punishmentsMade = await this.bot.database.Logs.aggregate([
             //     {
@@ -262,6 +305,7 @@ export default class Admins extends SlashCommand {
                     [
                         "Rank",
                         "ID",
+                        "Discord",
                         "Name",
                         `Last played (${config.get("consoleTimezone") ||
                         Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -277,6 +321,7 @@ export default class Admins extends SlashCommand {
                         .map((admin, index) => [
                             `${index + 1}.`,
                             admin.id,
+                            admin.discordID || "-",
                             admin.name,
                             admin.lastActivity === "online now"
                                 ? "online now"

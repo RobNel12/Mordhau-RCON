@@ -115,6 +115,8 @@ export default class Kill extends SlashCommand {
             await server.rcon.send(`killplayer ${player.id}`);
             await server.rcon.say(`${player.name} was killed by lightning!`);
 
+            this.bot.recordMemberAdminAction(ctx.member, server.name, "kill");
+
             logger.info(
                 "Command",
                 `${ctx.member.nick || ctx.member.user.username}#${

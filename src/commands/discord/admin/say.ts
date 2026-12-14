@@ -109,6 +109,8 @@ export default class Say extends SlashCommand {
         try {
             await server.rcon.say(`${ctx.member.displayName}: ${message}`);
 
+            this.bot.recordMemberAdminAction(ctx.member, server.name, "say");
+
             logger.info(
                 "Command",
                 `${ctx.member.displayName}#${ctx.member.user.discriminator} said "${message}" (Server: ${server.name})`

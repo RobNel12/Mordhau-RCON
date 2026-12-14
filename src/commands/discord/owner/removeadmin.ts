@@ -7,6 +7,7 @@ import {
     SlashCreator,
 } from "slash-create";
 import { ComponentConfirmation } from "../../../services/Discord";
+import { resolveLinkedPlayer } from "../../../services/AdminIdentity";
 import { LookupPlayer } from "../../../services/PlayFab";
 import config, { Role } from "../../../structures/Config";
 import SlashCommand from "../../../structures/SlashCommand";
@@ -117,7 +118,8 @@ export default class RemoveAdmin extends SlashCommand {
             ingamePlayer?.id || options.player
         ) || {
             server: server.name,
-            ...(await LookupPlayer(ingamePlayer?.id || options.player)),
+            ...(resolveLinkedPlayer(ingamePlayer?.id || options.player) ||
+                (await LookupPlayer(ingamePlayer?.id || options.player))),
         };
 
         if (!player?.id) {
@@ -151,6 +153,13 @@ export default class RemoveAdmin extends SlashCommand {
                     server.rcon.admins.delete(player.id);
 
                     const result = await server.rcon.removeAdmin(player.id);
+
+                    if (result.includes("is no longer an admin"))
+                        this.bot.recordMemberAdminAction(
+                            ctx.member,
+                            server.name,
+                            "removeadmin"
+                        );
 
                     logger.info(
                         "Command",

@@ -8,6 +8,9 @@ export interface StatsConfig {
 
 export interface Admin {
     name: string;
+    discordID?: string;
+    playFabID?: string;
+    steamID?: string;
     servers: Server;
 }
 
@@ -49,6 +52,15 @@ export default new Conf<StatsConfig>({
                 type: "object",
                 properties: {
                     name: {
+                        type: "string",
+                    },
+                    discordID: {
+                        type: "string",
+                    },
+                    playFabID: {
+                        type: "string",
+                    },
+                    steamID: {
                         type: "string",
                     },
                     adminActions: {

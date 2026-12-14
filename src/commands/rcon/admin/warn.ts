@@ -41,6 +41,12 @@ export default class Warn extends BaseRCONCommand {
             return await ctx.say("Invalid player provided");
         }
 
+        this.bot.recordAdminAction(
+            ctx.player,
+            ctx.rcon.options.name,
+            "warn"
+        );
+
         const playerWarns = await this.bot.database.Warns.findOneAndUpdate(
             { id: player.id },
             {

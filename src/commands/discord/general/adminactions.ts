@@ -4,6 +4,12 @@ import { subDays } from "date-fns";
 import { ObjectId } from "mongodb";
 import pluralize from "pluralize";
 import { CommandContext, CommandOptionType, SlashCreator } from "slash-create";
+import {
+    AdminUsageRow,
+    StatsAdminEntry,
+    getAdminUsageRow,
+    getAdminUsageRows,
+} from "../../../services/AdminCommandStats";
 import { LookupPlayer } from "../../../services/PlayFab";
 import config from "../../../structures/Config";
 import SlashCommand from "../../../structures/SlashCommand";
@@ -77,7 +83,7 @@ export default class AdminActions extends SlashCommand {
             // Send a message with defer
             ctx.send("Fetching data...");
 
-            let adminList = [];
+            let adminList: string[] = [];
 
             if (options.server !== "all") {
                 var server = this.bot.servers.get(options.server);
@@ -100,12 +106,47 @@ export default class AdminActions extends SlashCommand {
 
                 adminList = await server.rcon.getAdmins();
             } else adminList = await this.bot.rcon.getAdmins();
-            let adminActions: { id: string; name: string; usages: number }[] =
-                [];
+
             const currentDate = new Date().toISOString().slice(0, 10);
-            const commands: { server: string; command: string }[] = [
-                { server: null, command: "punishments" },
-            ];
+            // StatsConfig is keyed by arbitrary admin IDs, so its generated
+            // type cannot express the per-server usage shape directly.
+            const statsAdmins = StatsConfig.get("admins", {}) as unknown as {
+                [key: string]: StatsAdminEntry;
+            };
+            const usage = getAdminUsageRows({
+                server: options.server,
+                command: options.command,
+                pastdays: options.pastdays,
+                statsAdmins,
+            });
+            const rows = new Map<string, AdminUsageRow>();
+
+            for (const row of usage.rows) rows.set(row.key, row);
+
+            for (const adminID of adminList) {
+                const row = getAdminUsageRow(adminID);
+
+                if (!rows.has(row.key)) {
+                    if (!row.name || row.name === adminID) {
+                        const admin =
+                            this.bot.cachedPlayers.get(adminID) ||
+                            (await LookupPlayer(adminID));
+                        if (admin?.name) row.name = admin.name;
+                    }
+
+                    rows.set(row.key, row);
+                } else {
+                    const existing = rows.get(row.key);
+                    existing.searchIDs = [
+                        ...new Set([...existing.searchIDs, ...row.searchIDs]),
+                    ];
+                    existing.discordID =
+                        existing.discordID || row.discordID;
+                    existing.playFabID =
+                        existing.playFabID || row.playFabID;
+                    existing.steamID = existing.steamID || row.steamID;
+                }
+            }
 
             const punishments: string[] = (
                 await this.bot.database.Logs.distinct("type", {
@@ -125,252 +166,72 @@ export default class AdminActions extends SlashCommand {
 
             if (punishments.length) punishments.push("punishments");
 
-            for (let i = 0; i < punishments.length; i++) {
-                const punishment = punishments[i];
+            const validCommands = new Set<string>(
+                usage.commands.map((entry) => entry.command)
+            );
+            for (const punishment of punishments)
+                validCommands.add(punishment);
 
-                commands.push({
-                    server: options.server,
-                    command: punishment,
-                });
+            if (!validCommands.size) {
+                return ctx.editOriginal("No commands has been saved");
             }
 
-            for (let i = 0; i < adminList.length; i++) {
-                const adminID = adminList[i];
-
-                const inStatsFile = StatsConfig.get(`admins.${adminID}`);
-                if (!inStatsFile) continue;
-
-                const adminServers = StatsConfig.get(
-                    `admins.${adminID}.servers`,
-                    {}
-                ) as {
-                    [server: string]: {
-                        adminActions: {
-                            [date: string]: {
-                                [command: string]: number;
-                            };
-                        };
-                    };
-                };
-
-                if (options.server === "all") {
-                    for (const server in adminServers) {
-                        for (const date in StatsConfig.get(
-                            `admins.${adminID}.servers.${server}.adminActions`,
-                            {}
-                        ) as {
-                            [date: string]: {
-                                [command: string]: number;
-                            };
-                        }) {
-                            for (const command in StatsConfig.get(
-                                `admins.${adminID}.servers.${server}.adminActions.${date}`,
-                                {}
-                            ) as {
-                                [command: string]: number;
-                            }) {
-                                if (
-                                    commands.find(
-                                        (c) =>
-                                            c.command === command &&
-                                            c.server === server
-                                    )
-                                )
-                                    continue;
-
-                                commands.push({
-                                    server,
-                                    command,
-                                });
-                            }
-                        }
-                    }
-                } else {
-                    for (const date in StatsConfig.get(
-                        `admins.${adminID}.servers.${server.name}.adminActions`,
-                        {}
-                    ) as {
-                        [date: string]: {
-                            [command: string]: number;
-                        };
-                    }) {
-                        for (const command in StatsConfig.get(
-                            `admins.${adminID}.servers.${server.name}.adminActions.${date}`,
-                            {}
-                        ) as {
-                            [command: string]: number;
-                        }) {
-                            if (
-                                commands.find(
-                                    (c) =>
-                                        c.command === command &&
-                                        c.server === options.server
-                                )
-                            )
-                                continue;
-
-                            commands.push({
-                                server: options.server,
-                                command,
-                            });
-                        }
-                    }
-                }
-            }
-
-            if (
-                !commands.filter(
-                    (c) =>
-                        options.server === "all" || c.server === options.server
-                ).length ||
-                !commands.find(
-                    (c) =>
-                        c.command === options.command &&
-                        (options.server === "all" ||
-                            c.server === options.server)
-                )
-            ) {
+            if (!validCommands.has(options.command)) {
                 return ctx.editOriginal(
-                    !commands.filter(
-                        (c) =>
-                            options.server === "all" ||
-                            c.server === options.server
-                    ).length
-                        ? "No commands has been saved"
-                        : `No admins found with ${
-                              options.command
-                          } command usage for ${
-                              options.server === "all"
-                                  ? "`all` servers"
-                                  : `\`${options.server}\` server`
-                          } in the last ${
-                              options.pastdays
-                          } days\n${`The saved commands are ${[
-                              ...new Set(
-                                  commands
-                                      .filter(
-                                          (c) =>
-                                              options.server === "all" ||
-                                              c.server === options.server
-                                      )
-                                      .map((c) => c.command)
-                              ),
-                          ]
-                              .sort((a, b) => (a > b ? 1 : -1))
-                              .join(", ")}`}`
+                    `No admins found with ${
+                        options.command
+                    } command usage for ${
+                        options.server === "all"
+                            ? "`all` servers"
+                            : `\`${options.server}\` server`
+                    } in the last ${
+                        options.pastdays
+                    } days\n${`The saved commands are ${[...validCommands]
+                        .sort((a, b) => (a > b ? 1 : -1))
+                        .join(", ")}`}`
                 );
             }
 
-            for (let i = 0; i < adminList.length; i++) {
-                const adminID = adminList[i];
+            let adminActions: AdminUsageRow[] = [...rows.values()];
+            const isPunishment = ["punishments", ...punishments].includes(
+                options.command
+            );
 
-                const inStatsFile = StatsConfig.get(`admins.${adminID}`);
+            if (isPunishment) {
+                for (const admin of adminActions) {
+                    const platformIDs = [
+                        admin.playFabID,
+                        admin.steamID,
+                    ].filter((id) => typeof id === "string");
 
-                if (inStatsFile) {
-                    if (
-                        ["punishments", ...punishments].includes(
-                            options.command
+                    admin.usages = (
+                        await this.bot.database.getPlayerHistory(
+                            platformIDs,
+                            true,
+                            {
+                                _id: {
+                                    $gte: new ObjectId(
+                                        Math.floor(
+                                            subDays(
+                                                new Date(),
+                                                options.pastdays
+                                            ).getTime() / 1000
+                                        )
+                                    ),
+                                },
+                                ...(options.server !== "all" && {
+                                    server: options.server,
+                                }),
+                                ...("punishments" !== options.command && {
+                                    type: new RegExp(
+                                        pluralize(options.command, 1),
+                                        "i"
+                                    ),
+                                }),
+                            },
+                            admin.searchIDs
                         )
-                    ) {
-                        adminActions.push({
-                            id: adminID,
-                            name: StatsConfig.get(`admins.${adminID}.name`),
-                            usages: (
-                                await this.bot.database.getPlayerHistory(
-                                    [adminID],
-                                    true,
-                                    {
-                                        _id: {
-                                            $gte: new ObjectId(
-                                                Math.floor(
-                                                    subDays(
-                                                        new Date(),
-                                                        options.pastdays
-                                                    ).getTime() / 1000
-                                                )
-                                            ),
-                                        },
-                                        ...("punishments" !==
-                                            options.command && {
-                                            type: new RegExp(
-                                                pluralize(options.command, 1),
-                                                "i"
-                                            ),
-                                        }),
-                                    }
-                                )
-                            ).history.length,
-                        });
-                    } else {
-                        const actions = StatsConfig.get(
-                            `admins.${adminID}.servers`,
-                            {}
-                        ) as {
-                            [server: string]: {
-                                adminActions: {
-                                    [date: string]: {
-                                        [command: string]: number;
-                                    };
-                                };
-                            };
-                        };
-
-                        // Get last days and filter command by options.command and get command usage from server or get from all server if options.server is all
-                        const commandUsages: { id: string; usages: number }[] =
-                            [];
-
-                        for (const server in actions) {
-                            for (const date in StatsConfig.get(
-                                `admins.${adminID}.servers.${server}.adminActions`,
-                                {}
-                            )) {
-                                if (
-                                    new Date(date).toISOString().slice(0, 10) >=
-                                    subDays(new Date(), options.pastdays)
-                                        .toISOString()
-                                        .slice(0, 10)
-                                ) {
-                                    const commandUsage = StatsConfig.get(
-                                        `admins.${adminID}.servers.${server}.adminActions.${date}.${options.command}`,
-                                        0
-                                    ) as number;
-
-                                    if (commandUsage) {
-                                        commandUsages.push({
-                                            id: adminID,
-                                            usages: commandUsage,
-                                        });
-                                    }
-                                }
-                            }
-                        }
-
-                        adminActions.push({
-                            id: adminID,
-                            name: StatsConfig.get(`admins.${adminID}.name`),
-                            usages: commandUsages
-                                .filter((c) => c.id === adminID)
-                                .reduce(
-                                    (acc, commandUsages) =>
-                                        acc + commandUsages.usages,
-                                    0
-                                ),
-                        });
-                    }
-                } else {
-                    const admin =
-                        this.bot.cachedPlayers.get(adminID) ||
-                        (await LookupPlayer(adminID));
-
-                    StatsConfig.set(`admins.${adminID}`, {
-                        name: admin.name,
-                    });
-
-                    adminActions.push({
-                        id: adminID,
-                        name: admin.name,
-                        usages: 0,
-                    });
+                    ).history.length;
                 }
             }
 
